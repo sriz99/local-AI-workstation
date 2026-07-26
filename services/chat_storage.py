@@ -8,7 +8,7 @@ CHAT_HISTORY_FILE = Path(__file__).resolve().parents[1] / "data" / "saved_chats.
 
 
 def list_saved_chats() -> list[dict]:
-    """Return saved chats, newest first."""
+    """Return saved chats, most recently updated first."""
     if not CHAT_HISTORY_FILE.exists():
         return []
 
@@ -17,22 +17,45 @@ def list_saved_chats() -> list[dict]:
     except (json.JSONDecodeError, OSError):
         return []
 
-    return sorted(chats, key=lambda chat: chat["saved_at"], reverse=True)
+    return sorted(
+        chats,
+        key=lambda chat: chat.get("updated_at", chat["saved_at"]),
+        reverse=True,
+    )
 
 
-def save_chat(title: str, messages: list[dict[str, str]]) -> None:
+def save_chat(title: str, messages: list[dict[str, str]], mode: str) -> str:
     """Persist a copy of a conversation locally."""
     chats = list_saved_chats()
+    chat_id = str(uuid4())
+    timestamp = datetime.now(timezone.utc).isoformat()
     chats.append(
         {
-            "id": str(uuid4()),
+            "id": chat_id,
             "title": title,
-            "saved_at": datetime.now(timezone.utc).isoformat(),
+            "saved_at": timestamp,
+            "updated_at": timestamp,
+            "mode": mode,
             "messages": messages,
         }
     )
 
     _write_chats(chats)
+    return chat_id
+
+
+def update_chat(chat_id: str, messages: list[dict[str, str]], mode: str) -> bool:
+    """Update an existing saved conversation without changing its title."""
+    chats = list_saved_chats()
+    for chat in chats:
+        if chat["id"] == chat_id:
+            chat["messages"] = messages
+            chat["mode"] = mode
+            chat["updated_at"] = datetime.now(timezone.utc).isoformat()
+            _write_chats(chats)
+            return True
+
+    return False
 
 
 def rename_chat(chat_id: str, title: str) -> None:
@@ -41,6 +64,7 @@ def rename_chat(chat_id: str, title: str) -> None:
     for chat in chats:
         if chat["id"] == chat_id:
             chat["title"] = title
+            chat["updated_at"] = datetime.now(timezone.utc).isoformat()
             _write_chats(chats)
             return
 
